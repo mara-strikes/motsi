@@ -1,0 +1,42 @@
+// motsi frame capture: step an HTML scene frame by frame in headless Chromium.
+// Usage: node tools/capture.mjs --scene path/to/scene.html --out frames-dir --frames N [--width 1280] [--height 720]
+// The scene must expose window.setFrame(n). Motion must be a pure function of the frame number.
+import puppeteer from 'puppeteer-core';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const args = process.argv.slice(2);
+const opt = (name, dflt) => {
+  const i = args.indexOf('--' + name);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const scene = opt('scene');
+const out = opt('out');
+const total = parseInt(opt('frames', '0'), 10);
+const width = parseInt(opt('width', '1280'), 10);
+const height = parseInt(opt('height', '720'), 10);
+if (!scene || !out || !total) {
+  console.error('required: --scene <file> --out <dir> --frames <n>');
+  process.exit(2);
+}
+fs.mkdirSync(out, { recursive: true });
+
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME_PATH || '/opt/meta-chromium/chrome',
+  headless: 'new',
+  args: ['--no-sandbox', '--disable-gpu', '--force-device-scale-factor=1', '--hide-scrollbars', '--allow-file-access-from-files'],
+});
+const page = await browser.newPage();
+await page.setViewport({ width, height });
+await page.goto('file://' + path.resolve(scene), { waitUntil: 'load' });
+await new Promise(r => setTimeout(r, 600));
+
+const t0 = Date.now();
+for (let f = 0; f < total; f++) {
+  await page.evaluate((n) => { window.setFrame(n); }, f);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.screenshot({ path: path.join(out, `f${String(f).padStart(4, '0')}.png`), type: 'png' });
+  if (f % 150 === 0) console.log(`frame ${f}/${total} ${Math.round((Date.now() - t0) / 1000)}s`);
+}
+await browser.close();
+console.log('capture done', total, 'frames in', Math.round((Date.now() - t0) / 1000), 's');
