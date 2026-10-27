@@ -17,13 +17,15 @@ if "--fps" in sys.argv:
     fps = int(sys.argv[sys.argv.index("--fps") + 1])
 
 w = wave.open(src)
+if w.getnchannels() != 1 or w.getsampwidth() != 2:
+    sys.exit(f"envelope: {src} must be mono 16-bit PCM wav (convert with: ffmpeg -i in -ac 1 -ar 16000 -c:a pcm_s16le out.wav)")
 n = w.getnframes()
 sr = w.getframerate()
 data = struct.unpack(f"<{n}h", w.readframes(n))
-spf = sr // fps
 env = []
-for f in range(int(n / sr * fps)):
-    seg = data[f * spf:(f + 1) * spf]
+for f in range(n * fps // sr):
+    # Exact integer boundaries: a rounded samples-per-frame step drifts when sr is not a multiple of fps.
+    seg = data[f * sr // fps:(f + 1) * sr // fps]
     if not seg:
         break
     env.append({
