@@ -83,6 +83,76 @@ else
   echo "FAIL --fps with no value: unclear error: $(tail -1 "$TMP/err")"; fail=1
 fi
 
+# End of file (brief 758): a partial last frame is kept, complete frames keep their exact
+# integer boundaries, and empty audio gives []. Each case writes a WAV sample by sample.
+tail_case() { # name rate fps samples peak_at expected_frames expected_last_len
+  python3 - "$TMP/t.wav" "$2" "$4" "$5" <<'EOF'
+import struct, sys, wave
+path, sr, n, at = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+# Quiet ramp so every frame has a distinct level, plus one loud sample at `at` (-1 = none).
+s = [((k * 7) % 200) - 100 for k in range(n)]
+if 0 <= at < n:
+    s[at] = 31000
+w = wave.open(path, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+w.writeframes(struct.pack(f"<{n}h", *s)); w.close()
+EOF
+  rm -f "$TMP/t.json"
+  if ! python3 "$ROOT/tools/envelope.py" "$TMP/t.wav" "$TMP/t.json" --fps "$3" >/dev/null 2>"$TMP/err"; then
+    echo "FAIL $1: envelope exited nonzero: $(tail -1 "$TMP/err")"; fail=1; return
+  fi
+  local got
+  got="$(python3 - "$TMP/t.json" "$TMP/t.wav" "$3" "$4" "$5" "$6" "$7" <<'EOF'
+import json, math, struct, sys, wave
+env = json.load(open(sys.argv[1]))
+w = wave.open(sys.argv[2]); n = w.getnframes(); sr = w.getframerate()
+data = struct.unpack(f"<{n}h", w.readframes(n))
+fps, at, want, last_len = int(sys.argv[3]), int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
+err = []
+if len(env) != want:
+    err.append(f"{len(env)} frames, expected {want}")
+# Independent reference: frame f is samples floor(f*sr/fps) .. floor((f+1)*sr/fps), cut at n.
+for f, x in enumerate(env):
+    a, b = math.floor(f * sr / fps), min(n, math.floor((f + 1) * sr / fps))
+    seg = data[a:b]
+    if f == len(env) - 1 and want and len(seg) != last_len:
+        err.append(f"last frame has {len(seg)} samples, expected {last_len}")
+    rms = round(math.sqrt(sum(v * v for v in seg) / len(seg)) / 32768, 4)
+    peak = round(max(abs(v) for v in seg) / 32768, 4)
+    if (x["rms"], x["peak"]) != (rms, peak):
+        err.append(f"frame {f} is {x}, expected rms {rms} peak {peak}"); break
+if at >= 0:
+    loud = [i for i, x in enumerate(env) if x["peak"] > 0.5]
+    if loud != [len(env) - 1]:
+        err.append(f"loud sample landed in frame(s) {loud}, expected only the last frame {len(env) - 1}")
+print("; ".join(err) or "ok")
+EOF
+)"
+  if [ "$got" = ok ]; then echo "ok   $1"; else echo "FAIL $1: $got"; fail=1; fi
+}
+
+# Shorter than one frame (533.3 samples at 16 kHz / 30 fps): one short frame, not [].
+tail_case "shorter than one frame -> 1 frame" 16000 30 200 150 1 200
+# One second plus a 100-sample tail holding the only loud sample: 31 frames, the last is 100 samples.
+tail_case "non-aligned tail with a peak -> kept in frame 30" 16000 30 16100 16050 31 100
+# Exactly aligned: 2 s at 48 kHz / 30 fps is 60 whole frames and no extra frame.
+tail_case "exactly aligned -> 60 frames, no extra" 48000 30 96000 -1 60 1600
+# Non-divisible rates: 44.1 kHz / 24 fps is 1837.5 samples a frame; 89200 samples = 48 whole frames + 1000.
+tail_case "44100 Hz @ 24 fps tail -> 49 frames" 44100 24 89200 89199 49 1000
+# 16 kHz / 30 fps, 2 s plus 1 sample: the single last sample still gets its own frame.
+tail_case "16000 Hz @ 30 fps one-sample tail -> 61 frames" 16000 30 32001 32000 61 1
+
+# No samples at all: an empty list and exit 0 (documented in tools/envelope.py).
+python3 - "$TMP/e.wav" <<'EOF'
+import sys, wave
+w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b""); w.close()
+EOF
+rm -f "$TMP/e.json"
+if python3 "$ROOT/tools/envelope.py" "$TMP/e.wav" "$TMP/e.json" >/dev/null 2>"$TMP/err" && [ "$(cat "$TMP/e.json")" = "[]" ]; then
+  echo "ok   empty audio -> []"
+else
+  echo "FAIL empty audio: expected [] and exit 0, got '$(cat "$TMP/e.json" 2>/dev/null)' $(tail -1 "$TMP/err")"; fail=1
+fi
+
 # Non-mono input: a clear error, not a struct.error traceback.
 mkwav "$TMP/s.wav" 16000 2 1 2
 if python3 "$ROOT/tools/envelope.py" "$TMP/s.wav" "$TMP/s.json" >/dev/null 2>"$TMP/err"; then
