@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """motsi envelope: per-frame RMS/peak envelope from a wav file.
 Usage: envelope.py input.wav envelope.json [--fps 30]
-Input should be mono 16kHz wav (convert with ffmpeg first if needed).
+Input should be mono 16-bit PCM wav (convert with ffmpeg first if needed).
 Output: JSON list of {"rms": float, "peak": float} per frame, 0..1 scale.
+
+Frame rate rules: --fps must be a positive integer no greater than the WAV
+sample rate. Each frame spans sr/fps samples, so frame n covers audio time
+n/fps .. (n+1)/fps and stays aligned for the whole file. A rate of 0 or
+below, a non-integer, a missing value, or a rate above the sample rate is
+rejected with a clear error and a nonzero exit, and no output file is
+written.
 """
 import json
 import math
@@ -10,17 +17,39 @@ import struct
 import sys
 import wave
 
+
+def fail(msg):
+    sys.exit(f"envelope: {msg}")
+
+
+def parse_fps(argv):
+    fps = 30
+    if "--fps" not in argv:
+        return fps
+    i = argv.index("--fps")
+    if i + 1 >= len(argv):
+        fail("--fps needs a value, e.g. --fps 30")
+    raw = argv[i + 1]
+    try:
+        fps = int(raw)
+    except ValueError:
+        fail(f"--fps must be an integer, got {raw!r}")
+    return fps
+
+
 src = sys.argv[1]
 dst = sys.argv[2]
-fps = 30
-if "--fps" in sys.argv:
-    fps = int(sys.argv[sys.argv.index("--fps") + 1])
+fps = parse_fps(sys.argv)
 
 w = wave.open(src)
 if w.getnchannels() != 1 or w.getsampwidth() != 2:
-    sys.exit(f"envelope: {src} must be mono 16-bit PCM wav (convert with: ffmpeg -i in -ac 1 -ar 16000 -c:a pcm_s16le out.wav)")
+    fail(f"{src} must be mono 16-bit PCM wav (convert with: ffmpeg -i in -ac 1 -ar 16000 -c:a pcm_s16le out.wav)")
 n = w.getnframes()
 sr = w.getframerate()
+if fps < 1:
+    fail(f"--fps must be a positive integer, got {fps}")
+if fps > sr:
+    fail(f"--fps {fps} exceeds the WAV sample rate {sr}; use a rate between 1 and {sr}")
 data = struct.unpack(f"<{n}h", w.readframes(n))
 env = []
 for f in range(n * fps // sr):
