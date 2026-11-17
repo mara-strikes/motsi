@@ -27,6 +27,9 @@ The name is Hausa for movement, motion, exercise.
 - `examples/` reference builds (project examples are kept with their projects, not distributed with the engine)
 - `docs/` architecture notes
 
+
+Figures: [the capture gantry](docs/figures/capture-gantry/capture-gantry.html) — frame-by-frame capture as a gantry plotter (30 frames at 30 fps, one head visits every frame).
+
 Version: see `version.txt` (CalVer).
 
 License: MIT, see `LICENSE`.
