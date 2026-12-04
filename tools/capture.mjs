@@ -4,6 +4,7 @@
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -12,13 +13,22 @@ const opt = (name, dflt) => {
 };
 const scene = opt('scene');
 const out = opt('out');
-const total = parseInt(opt('frames', '0'), 10);
-const width = parseInt(opt('width', '1280'), 10);
-const height = parseInt(opt('height', '720'), 10);
-if (!scene || !out || !total) {
+if (!scene || !out) {
   console.error('required: --scene <file> --out <dir> --frames <n>');
   process.exit(2);
 }
+const positiveInteger = (name, dflt) => {
+  const raw = opt(name, dflt);
+  const value = Number(raw);
+  if (!/^[0-9]+$/.test(raw ?? '') || !Number.isSafeInteger(value) || value <= 0) {
+    console.error(`capture: --${name} must be a positive, finite integer`);
+    process.exit(2);
+  }
+  return value;
+};
+const total = positiveInteger('frames');
+const width = positiveInteger('width', '1280');
+const height = positiveInteger('height', '720');
 fs.mkdirSync(out, { recursive: true });
 
 const browser = await puppeteer.launch({
@@ -28,7 +38,7 @@ const browser = await puppeteer.launch({
 });
 const page = await browser.newPage();
 await page.setViewport({ width, height });
-await page.goto('file://' + path.resolve(scene), { waitUntil: 'load' });
+await page.goto(pathToFileURL(path.resolve(scene)).href, { waitUntil: 'load' });
 await new Promise(r => setTimeout(r, 600));
 
 const t0 = Date.now();
