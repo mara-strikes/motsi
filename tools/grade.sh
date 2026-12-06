@@ -2,7 +2,7 @@
 # motsi grade: apply a named finishing chain to a rendered video.
 # Usage: grade.sh warm|cold in.mp4 out.mp4 [letterbox]
 # Finishing chains: grade, grain, vignette, optional letterbox.
-# Order: grade, grain, vignette, letterbox last so bars stay pure black.
+# Order: grade, grain, vignette, letterbox last so the frame is cropped after the grade.
 set -euo pipefail
 KIND="${1:?warm|cold}"
 IN="${2:?input}"
@@ -20,7 +20,7 @@ case "$KIND" in
 esac
 
 if [ "$LB" = "letterbox" ]; then
-  VF="$VF,pad=iw:iw/2.39:(ow-iw)/2:(oh-ih)/2"
+  VF="$VF,crop=iw:iw/2.39"
 fi
 
 ffmpeg -y -v error -i "$IN" -vf "$VF" -c:v libx264 -pix_fmt yuv420p -crf 17 -c:a copy "$OUT"
