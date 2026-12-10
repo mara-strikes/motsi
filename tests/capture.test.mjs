@@ -10,25 +10,64 @@ import test from 'node:test';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const loader = fileURLToPath(new URL('./fixtures/capture-browser-loader.mjs', import.meta.url));
 
-function capture(t, overrides = {}) {
+function capture(t, overrides = {}, sceneKind = 'valid') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'motsi-capture-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'frames');
   const trace = path.join(dir, 'trace.jsonl');
   const options = { scene: path.join(dir, 'scene #?% ü.html'), out, frames: '3', ...overrides };
-  fs.writeFileSync(options.scene, '<script>window.setFrame = n => {};</script>');
+  if (sceneKind === 'directory') fs.mkdirSync(options.scene);
+  else if (sceneKind !== 'missing') {
+    fs.writeFileSync(options.scene, sceneKind === 'no-setFrame'
+      ? '<html></html>' : '<script>window.setFrame = n => {};</script>');
+  }
   const args = Object.entries(options).flatMap(([key, value]) =>
     value === undefined ? ['--' + key] : ['--' + key, value]);
   const result = spawnSync(process.execPath, [
     '--loader', loader, path.join(root, 'tools/capture.mjs'), ...args,
   ], {
     encoding: 'utf8', timeout: 5000,
-    env: { ...process.env, CAPTURE_TRACE: trace },
+    env: { ...process.env, CAPTURE_TRACE: trace, CAPTURE_SCENE_KIND: sceneKind },
   });
   assert.ifError(result.error);
   const events = fs.existsSync(trace)
     ? fs.readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
   return { ...result, out, scene: options.scene, events };
+}
+
+test('scene without window.setFrame fails before capture and closes the browser', t => {
+  const result = capture(t, {}, 'no-setFrame');
+  assert.notEqual(result.status, 0, result.stderr);
+  assert.match(result.stderr, /window\.setFrame.*function/);
+  assert.equal(result.events.at(-1).event, 'close');
+  assert.equal(result.events.filter(item => item.event === 'close').length, 1);
+  assert.equal(result.events.some(item => ['frame', 'screenshot'].includes(item.event)), false);
+  assert.equal(fs.existsSync(result.out), false);
+  assert.doesNotMatch(result.stdout, /capture done/);
+});
+
+for (const [kind, message] of [['load-error', /stub load failed/],
+  ['screenshot-error', /stub screenshot failed/]]) {
+  test(`${kind} keeps a failure exit status and closes the browser`, t => {
+    const result = capture(t, {}, kind);
+    assert.notEqual(result.status, 0, result.stderr);
+    assert.match(result.stderr, message);
+    assert.equal(result.events.at(-1).event, 'close');
+    assert.equal(result.events.filter(item => item.event === 'close').length, 1);
+    assert.doesNotMatch(result.stdout, /capture done/);
+  });
+}
+
+for (const kind of ['missing', 'directory']) {
+  test(`${kind} scene is rejected before any capture side effects`, t => {
+    const result = capture(t, {}, kind);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /scene.*must.*file/);
+    assert.ok(result.stderr.includes(result.scene));
+    assert.equal(fs.existsSync(result.out), false);
+    assert.deepEqual(result.events, []);
+    assert.doesNotMatch(result.stdout, /capture done/);
+  });
 }
 
 test('negative frame count is rejected before any capture side effects', t => {

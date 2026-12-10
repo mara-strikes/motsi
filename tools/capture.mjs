@@ -29,24 +29,36 @@ const positiveInteger = (name, dflt) => {
 const total = positiveInteger('frames');
 const width = positiveInteger('width', '1280');
 const height = positiveInteger('height', '720');
-fs.mkdirSync(out, { recursive: true });
+try {
+  if (!fs.statSync(scene).isFile()) throw new Error('not a regular file');
+} catch (error) {
+  console.error(`capture: scene must be an existing file: ${scene} (${error.message})`);
+  process.exit(2);
+}
 
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || '/opt/meta-chromium/chrome',
   headless: 'new',
   args: ['--no-sandbox', '--disable-gpu', '--force-device-scale-factor=1', '--hide-scrollbars', '--allow-file-access-from-files'],
 });
-const page = await browser.newPage();
-await page.setViewport({ width, height });
-await page.goto(pathToFileURL(path.resolve(scene)).href, { waitUntil: 'load' });
-await new Promise(r => setTimeout(r, 600));
-
 const t0 = Date.now();
-for (let f = 0; f < total; f++) {
-  await page.evaluate((n) => { window.setFrame(n); }, f);
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await page.screenshot({ path: path.join(out, `f${String(f).padStart(4, '0')}.png`), type: 'png' });
-  if (f % 150 === 0) console.log(`frame ${f}/${total} ${Math.round((Date.now() - t0) / 1000)}s`);
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width, height });
+  await page.goto(pathToFileURL(path.resolve(scene)).href, { waitUntil: 'load' });
+  await new Promise(r => setTimeout(r, 600));
+  if (!await page.evaluate(() => typeof window.setFrame === 'function')) {
+    throw new Error('capture: scene must expose window.setFrame(n) as a function');
+  }
+
+  fs.mkdirSync(out, { recursive: true });
+  for (let f = 0; f < total; f++) {
+    await page.evaluate((n) => { window.setFrame(n); }, f);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.screenshot({ path: path.join(out, `f${String(f).padStart(4, '0')}.png`), type: 'png' });
+    if (f % 150 === 0) console.log(`frame ${f}/${total} ${Math.round((Date.now() - t0) / 1000)}s`);
+  }
+} finally {
+  await browser.close();
 }
-await browser.close();
 console.log('capture done', total, 'frames in', Math.round((Date.now() - t0) / 1000), 's');
