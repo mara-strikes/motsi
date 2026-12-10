@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+      - dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Shell, Python, and Node checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Syntax-check shell, Python, and Node tools
+        run: |
+          bash -n tools/contact.sh
+          bash -n tools/grade.sh
+          bash -n tools/master.sh
+          python3 -m py_compile tools/envelope.py
+          node --check tools/capture.mjs
+
+      - name: Run envelope tests
+        run: bash tests/envelope.test.sh
+
+      - name: Run contact-sheet tests
+        run: bash tests/contact.test.sh
+
+      - name: Run mastering tests
+        run: bash tests/master.test.sh
