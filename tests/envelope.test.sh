@@ -159,4 +159,56 @@ if python3 "$ROOT/tools/envelope.py" "$TMP/s.wav" "$TMP/s.json" >/dev/null 2>"$T
   echo "FAIL stereo input was accepted"; fail=1
 elif grep -q 'mono 16-bit' "$TMP/err" && ! grep -q Traceback "$TMP/err"; then echo "ok   stereo input rejected: $(cat "$TMP/err")"
 else echo "FAIL stereo input: unclear error: $(tail -1 "$TMP/err")"; fail=1; fi
+
+# Refuse to overwrite the source WAV through identical paths and filesystem aliases.
+alias_case() { # name alias_kind
+  rm -f "$TMP/alias.wav"
+  mkwav "$TMP/source.wav" 16000 2 1 1
+  cp "$TMP/source.wav" "$TMP/before.wav"
+  case "$2" in
+    symlink) ln -sf "$TMP/source.wav" "$TMP/alias.wav" ;;
+    hardlink) ln "$TMP/source.wav" "$TMP/alias.wav" ;;
+  esac
+  local input="$TMP/source.wav" output="$TMP/source.wav"
+  case "$2" in
+    symlink) output="$TMP/alias.wav" ;;
+    hardlink) output="$TMP/alias.wav" ;;
+  esac
+  rm -f "$TMP/distinct.json"
+  if python3 "$ROOT/tools/envelope.py" "$input" "$output" --fps 30 >"$TMP/out" 2>"$TMP/err"; then
+    echo "FAIL $1: alias output was accepted"; fail=1
+  elif ! grep -q 'envelope: output resolves to input WAV' "$TMP/err" || grep -q Traceback "$TMP/err"; then
+    echo "FAIL $1: unclear error: $(tail -1 "$TMP/err")"; fail=1
+  elif ! cmp -s "$TMP/source.wav" "$TMP/before.wav"; then
+    echo "FAIL $1: input bytes changed"; fail=1
+  else
+    echo "ok   $1 rejected; input preserved"
+  fi
+}
+
+alias_case "same path" same
+alias_case "symlink alias" symlink
+alias_case "hard-link alias" hardlink
+
+# A distinct destination still produces a valid envelope and preserves the input.
+mkwav "$TMP/source.wav" 16000 2 1 1
+cp "$TMP/source.wav" "$TMP/before.wav"
+if python3 "$ROOT/tools/envelope.py" "$TMP/source.wav" "$TMP/distinct.json" --fps 30 >/dev/null 2>"$TMP/err"; then
+  if python3 - "$TMP/distinct.json" <<'EOF'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert len(data) == 60 and all(set(frame) == {"rms", "peak"} for frame in data)
+EOF
+  then
+    if cmp -s "$TMP/source.wav" "$TMP/before.wav"; then
+      echo "ok   distinct output succeeds and preserves input"
+    else
+      echo "FAIL distinct output changed input"; fail=1
+    fi
+  else
+    echo "FAIL distinct output did not contain 60 valid frames"; fail=1
+  fi
+else
+  echo "FAIL distinct output: $(tail -1 "$TMP/err")"; fail=1
+fi
 exit "$fail"

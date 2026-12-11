@@ -19,6 +19,7 @@ one frame gives one frame. A WAV with no samples gives an empty list [].
 """
 import json
 import math
+import os
 import struct
 import sys
 import wave
@@ -67,5 +68,8 @@ for f in range(-(-n * fps // sr)):
         "rms": round(math.sqrt(sum(x * x for x in seg) / len(seg)) / 32768, 4),
         "peak": round(max(abs(x) for x in seg) / 32768, 4),
     })
-json.dump(env, open(dst, "w"))
+if os.path.exists(dst) and os.path.samefile(src, dst):
+    fail("output resolves to input WAV; choose a distinct output file")
+with open(dst, "w") as output:
+    json.dump(env, output)
 print(f"envelope: {len(env)} frames at {fps}fps -> {dst}")
