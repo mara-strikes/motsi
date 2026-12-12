@@ -24,7 +24,7 @@ function capture(t, overrides = {}, sceneKind = 'valid') {
   const args = Object.entries(options).flatMap(([key, value]) =>
     value === undefined ? ['--' + key] : ['--' + key, value]);
   const result = spawnSync(process.execPath, [
-    '--loader', loader, path.join(root, 'tools/capture.mjs'), ...args,
+    '--loader', loader, path.join(root, 'tools/capture.ts'), ...args,
   ], {
     encoding: 'utf8', timeout: 5000,
     env: { ...process.env, CAPTURE_TRACE: trace, CAPTURE_SCENE_KIND: sceneKind },

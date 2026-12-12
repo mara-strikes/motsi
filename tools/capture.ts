@@ -105,6 +105,19 @@ async function main(): Promise<void> {
   console.log('capture done', total, 'frames in', Math.round((Date.now() - t0) / 1000), 's');
 }
 
-if (import.meta.main) {
+// Bun sets import.meta.main; Node (which runs the stubbed e2e tests in
+// tests/capture.test.mjs) does not, so also treat being the argv entry
+// point as main.
+const invokedAsScript = (() => {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return path.resolve(entry) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+})();
+
+if (import.meta.main || invokedAsScript) {
   await main();
 }
