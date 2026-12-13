@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - master
+      - main
       - dev
 
 permissions:
@@ -33,24 +33,24 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
       - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: Syntax-check shell, Python, and Node tools
+      - name: Install tool dependencies
+        working-directory: tools
+        run: npm ci
+
+      - name: Syntax-check shell and Python tools
         run: |
           bash -n tools/contact.sh
           bash -n tools/grade.sh
           bash -n tools/master.sh
           python3 -m py_compile tools/envelope.py
-          node --check tools/capture.mjs
 
-      - name: Run envelope tests
-        run: bash tests/envelope.test.sh
-
-      - name: Run contact-sheet tests
-        run: bash tests/contact.test.sh
-
-      - name: Run mastering tests
-        run: bash tests/master.test.sh
+      - name: Run all tests
+        run: bash scripts/run-tests.sh
