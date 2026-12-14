@@ -83,7 +83,7 @@ else
   echo "FAIL --fps with no value: unclear error: $(tail -1 "$TMP/err")"; fail=1
 fi
 
-# End of file (brief 758): a partial last frame is kept, complete frames keep their exact
+# End of file: a partial last frame is kept, complete frames keep their exact
 # integer boundaries, and empty audio gives []. Each case writes a WAV sample by sample.
 tail_case() { # name rate fps samples peak_at expected_frames expected_last_len
   python3 - "$TMP/t.wav" "$2" "$4" "$5" <<'EOF'

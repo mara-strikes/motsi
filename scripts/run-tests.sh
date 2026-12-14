@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Run the full motsi test suite. This is the single source of truth for
-# what CI runs: .github/workflows/ci.yml calls this script, and running it
-# locally (the fleet's ephemeral script-clone pattern) is the same check.
+# Run the full motsi test suite. CI calls this same script.
 #
-# Prerequisites: bash, python3, node 20+, bun, ffmpeg, and tool deps
-# installed (`npm ci` inside tools/).
+# Prerequisites: bash, Python 3.12+, Node 24+, Bun 1.4+, FFmpeg, and tool
+# dependencies installed (`npm ci` inside tools/).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,5 +12,6 @@ bash tests/master.test.sh
 bash tests/grade.test.sh
 node --test tests/capture.test.mjs
 bun test tools/capture.test.ts
+npm --prefix tools run typecheck
 
 echo "all motsi tests passed"

@@ -4,9 +4,10 @@
 # Pass 1 measures the audio, pass 2 applies linear loudnorm with the measured values.
 # Always verify the output afterwards with a measurement pass (see README).
 set -euo pipefail
-VID="${1:?video}"
-AUD="${2:?audio}"
-OUT="${3:?output}"
+if [ $# -lt 3 ]; then echo "usage: master.sh video.mp4 audio.wav out.mp4" >&2; exit 2; fi
+VID="$1"
+AUD="$2"
+OUT="$3"
 
 MEAS=$(ffmpeg -i "$AUD" -af loudnorm=I=-14:TP=-1:LRA=11:print_format=json -f null - 2>&1 \
   | python3 -c "import sys,json; t=sys.stdin.read(); j=json.loads(t[t.index('{'):t.rindex('}')+1]); print(j['input_i'], j['input_tp'], j['input_lra'], j['input_thresh'], j['target_offset'])")

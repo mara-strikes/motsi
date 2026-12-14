@@ -8,11 +8,15 @@ export async function resolve(specifier, context, nextResolve) {
     globalThis.window = process.env.CAPTURE_SCENE_KIND === 'no-setFrame'
       ? {} : { setFrame: n => record('frame', n) };
     globalThis.requestAnimationFrame = callback => callback();
-    export default { launch: async () => {
-      record('launch');
+    export default { launch: async options => {
+      record('launch', { executablePath: options.executablePath, headless: options.headless });
       return {
         newPage: async () => ({
           setViewport: async size => record('viewport', size),
+          evaluateOnNewDocument: async (callback, data) => {
+            callback(data);
+            record('envelope', globalThis.window.motsiEnvelope);
+          },
           goto: async url => {
             record('url', url);
             if (process.env.CAPTURE_SCENE_KIND === 'load-error') throw new Error('stub load failed');

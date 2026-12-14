@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const loader = fileURLToPath(new URL('./fixtures/capture-browser-loader.mjs', import.meta.url));
+const register = fileURLToPath(new URL('./fixtures/register-capture-browser.mjs', import.meta.url));
 
-function capture(t, overrides = {}, sceneKind = 'valid') {
+function capture(t, overrides = {}, sceneKind = 'valid', envOverrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'motsi-capture-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'frames');
@@ -24,15 +24,21 @@ function capture(t, overrides = {}, sceneKind = 'valid') {
   const args = Object.entries(options).flatMap(([key, value]) =>
     value === undefined ? ['--' + key] : ['--' + key, value]);
   const result = spawnSync(process.execPath, [
-    '--loader', loader, path.join(root, 'tools/capture.ts'), ...args,
+    '--import', register, path.join(root, 'tools/capture.ts'), ...args,
   ], {
     encoding: 'utf8', timeout: 5000,
-    env: { ...process.env, CAPTURE_TRACE: trace, CAPTURE_SCENE_KIND: sceneKind },
+    env: {
+      ...process.env,
+      CAPTURE_TRACE: trace,
+      CAPTURE_SCENE_KIND: sceneKind,
+      CHROME_PATH: process.execPath,
+      ...envOverrides,
+    },
   });
   assert.ifError(result.error);
   const events = fs.existsSync(trace)
     ? fs.readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
-  return { ...result, out, scene: options.scene, events };
+  return { ...result, out, scene: options.scene, dir, events };
 }
 
 test('scene without window.setFrame fails before capture and closes the browser', t => {
@@ -115,4 +121,55 @@ test('explicit dimensions and a single frame reach the browser', t => {
   assert.deepEqual(result.events.find(item => item.event === 'viewport').value,
     { width: 640, height: 360 });
   assert.deepEqual(result.events.filter(item => item.event === 'frame').map(item => item.value), [0]);
+});
+
+test('envelope JSON is exposed to the scene before capture', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'motsi-envelope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const envelope = path.join(dir, 'envelope.json');
+  const data = [{ rms: 0.1, peak: 0.2 }, { rms: 0.5, peak: 0.8 }, { rms: 0.3, peak: 0.4 }];
+  fs.writeFileSync(envelope, JSON.stringify(data));
+  const result = capture(t, { envelope });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events.find(item => item.event === 'envelope').value, data);
+  assert.equal(result.events.find(item => item.event === 'launch').value.headless, true);
+});
+
+test('invalid envelope is rejected before launching a browser', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'motsi-envelope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const envelope = path.join(dir, 'envelope.json');
+  fs.writeFileSync(envelope, JSON.stringify([{ rms: 'loud', peak: 0.8 }]));
+  const result = capture(t, { envelope });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /cannot read envelope.*rms and peak values between 0 and 1/);
+  assert.deepEqual(result.events, []);
+});
+
+test('a bad CHROME_PATH fails with an actionable message and no stack trace', t => {
+  const result = capture(t, {}, 'valid', { CHROME_PATH: '/definitely/not/chrome' });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /CHROME_PATH is not an executable file/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
+  assert.deepEqual(result.events, []);
+});
+
+test('a short envelope is rejected before launching a browser', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'motsi-envelope-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const envelope = path.join(dir, 'envelope.json');
+  fs.writeFileSync(envelope, JSON.stringify([{ rms: 0.1, peak: 0.2 }]));
+  const result = capture(t, { envelope });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /has 1 frames, capture needs 3/);
+  assert.deepEqual(result.events, []);
+});
+
+test('--start renders a partial range with real frame numbers', t => {
+  const result = capture(t, { start: '720', frames: '2' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.events.filter(item => item.event === 'frame').map(item => item.value),
+    [720, 721]);
+  assert.deepEqual(result.events.filter(item => item.event === 'screenshot').map(item => item.value),
+    ['f0720.png', 'f0721.png'].map(name => path.join(result.out, name)));
 });

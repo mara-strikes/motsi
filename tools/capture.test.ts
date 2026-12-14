@@ -2,17 +2,17 @@
 // The browser-driving half is covered by end-to-end capture parity checks,
 // not here. Run: bun test tools/capture.test.ts
 import { describe, expect, test } from 'bun:test';
-import { parseArgs } from './capture.ts';
+import { parseArgs, resolveChromePath } from './capture.ts';
 
 describe('parseArgs', () => {
   test('parses a full argument set', () => {
     const r = parseArgs(['--scene', 'scene.html', '--out', 'frames', '--frames', '12', '--width', '640', '--height', '360']);
-    expect(r).toEqual({ ok: true, options: { scene: 'scene.html', out: 'frames', total: 12, width: 640, height: 360 } });
+    expect(r).toEqual({ ok: true, options: { scene: 'scene.html', out: 'frames', total: 12, width: 640, height: 360, start: 0 } });
   });
 
   test('defaults width to 1280 and height to 720', () => {
     const r = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3']);
-    expect(r).toEqual({ ok: true, options: { scene: 's.html', out: 'o', total: 3, width: 1280, height: 720 } });
+    expect(r).toEqual({ ok: true, options: { scene: 's.html', out: 'o', total: 3, width: 1280, height: 720, start: 0 } });
   });
 
   test('missing --scene is the required-args error', () => {
@@ -60,8 +60,38 @@ describe('parseArgs', () => {
     expect(r2).toEqual({ ok: false, error: 'capture: --width must be a positive, finite integer' });
   });
 
-  test('unknown arguments are ignored', () => {
-    const r = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3', '--bogus', '1']);
-    expect(r.ok).toBe(true);
+  test('unknown arguments are rejected, so a typo cannot silently drop the envelope', () => {
+    const r = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3', '--envlope', 'env.json']);
+    expect(r).toEqual({ ok: false, error: 'capture: unknown option --envlope' });
+  });
+
+  test('parses --start for partial renders and rejects a negative start', () => {
+    const r = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3', '--start', '720']);
+    expect(r.ok && r.options.start).toBe(720);
+    const bad = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3', '--start', '-1']);
+    expect(bad).toEqual({ ok: false, error: 'capture: --start must be a non-negative, finite integer' });
+  });
+});
+
+describe('envelope option', () => {
+  test('parses --envelope', () => {
+    const r = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3', '--envelope', 'env.json']);
+    expect(r).toEqual({
+      ok: true,
+      options: { scene: 's.html', out: 'o', total: 3, width: 1280, height: 720, start: 0, envelope: 'env.json' },
+    });
+  });
+
+  test('rejects --envelope without a value', () => {
+    const r = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3', '--envelope']);
+    expect(r).toEqual({ ok: false, error: 'capture: --envelope needs a JSON file path' });
+  });
+});
+
+describe('resolveChromePath', () => {
+  test('reports a bad CHROME_PATH instead of falling back silently', () => {
+    const r = resolveChromePath({ CHROME_PATH: '/definitely/not/chrome', PATH: '' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain('CHROME_PATH is not an executable file');
   });
 });

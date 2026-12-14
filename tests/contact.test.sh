@@ -17,17 +17,24 @@ check() { # seconds cols expected_rows
   if [ ! -s "$TMP/sheet.jpg" ]; then
     echo "FAIL ${secs}s, ${cols} cols: success without a nonempty sheet"; fail=1; return
   fi
-  # Each cell is 420x236 (1280x720 scaled to width 420).
-  local dims; dims="$(ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$TMP/sheet.jpg")"
-  if [ "$dims" = "$((cols * 420)),$((rows * 236))" ]; then echo "ok   ${secs}s, ${cols} cols -> ${rows} rows ($dims)"
-  else echo "FAIL ${secs}s, ${cols} cols: sheet is $dims, expected $((cols * 420)),$((rows * 236))"; fail=1; fi
+  # Each cell is 420x236 (1280x720 scaled to width 420). Short clips use
+  # only as many columns as they have sampled frames.
+  local frames used_cols dims
+  frames="$(awk -v d="$secs" 'BEGIN { n = int(d + 0.5); print n < 1 ? 1 : n }')"
+  used_cols=$cols
+  if [ "$used_cols" -gt "$frames" ]; then used_cols=$frames; fi
+  dims="$(ffprobe -v error -show_entries stream=width,height -of csv=p=0 "$TMP/sheet.jpg")"
+  if [ "$dims" = "$((used_cols * 420)),$((rows * 236))" ]; then echo "ok   ${secs}s, ${cols} cols -> ${rows} rows ($dims)"
+  else echo "FAIL ${secs}s, ${cols} cols: sheet is $dims, expected $((used_cols * 420)),$((rows * 236))"; fail=1; fi
 }
 
 check 0.1 4 1
 check 0.4 4 1
 check 0.9 4 1
+check 2.4 4 1
 check 3 4 1
 check 10 4 3
+check 10.4 4 3
 check 10.6 4 3
 check 29 6 5
 

@@ -1,10 +1,31 @@
 {
-  "dependencies": {
-    "puppeteer-core": "^23.0.0"
-  },
-  "description": "motsi video engine tools: frame capture for HTML scenes",
   "name": "motsi-tools",
+  "version": "26.12.14",
+  "description": "motsi video engine tools: frame capture for HTML scenes",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "version": "26.12.12"
+  "engines": {
+    "node": ">=24",
+    "bun": ">=1.4"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test capture.test.ts"
+  },
+  "dependencies": {
+    "puppeteer-core": "^26.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mara-strikes/motsi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mara-strikes/motsi/issues"
+  }
 }
