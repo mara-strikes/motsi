@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - dev
 
 permissions:
   contents: read
@@ -21,20 +20,24 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
 
       - name: Install FFmpeg
         run: |
@@ -50,7 +53,19 @@ jobs:
           bash -n tools/contact.sh
           bash -n tools/grade.sh
           bash -n tools/master.sh
+          bash -n examples/hello/run.sh
           python3 -m py_compile tools/envelope.py
 
       - name: Run all tests
         run: bash scripts/run-tests.sh
+
+      - name: Render the hello example
+        run: |
+          google-chrome --version || chromium --version || chromium-browser --version
+          bash examples/hello/run.sh
+          test -s examples/hello/out/hello.mp4
+          test -s examples/hello/out/contact.jpg
+          streams="$(ffprobe -v error -show_entries stream=codec_type,width,height -of csv=p=0 examples/hello/out/hello.mp4)"
+          echo "$streams"
+          grep -qx 'video,640,360' <<<"$streams"
+          grep -qx 'audio' <<<"$streams"

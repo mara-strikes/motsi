@@ -26,7 +26,8 @@ import wave
 
 
 def fail(msg):
-    sys.exit(f"envelope: {msg}")
+    print(f"envelope: {msg}", file=sys.stderr)
+    sys.exit(2)
 
 
 def parse_fps(argv):

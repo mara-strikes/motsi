@@ -2,11 +2,13 @@
 # motsi grade: apply a named finishing chain to a rendered video.
 # Usage: grade.sh warm|cold in.mp4 out.mp4 [letterbox]
 # Finishing chains: grade, grain, vignette, optional letterbox.
-# Order: grade, grain, vignette, letterbox last so bars stay pure black.
+# Order: grade, grain, vignette, then the 2.39:1 frame last so bars stay pure black.
+# Letterbox pads wider sources and center-crops taller ones to the same ratio.
 set -euo pipefail
-KIND="${1:?warm|cold}"
-IN="${2:?input}"
-OUT="${3:?output}"
+if [ $# -lt 3 ]; then echo "usage: grade.sh warm|cold in.mp4 out.mp4 [letterbox]" >&2; exit 2; fi
+KIND="$1"
+IN="$2"
+OUT="$3"
 LB="${4:-}"
 
 case "$KIND" in
@@ -19,9 +21,17 @@ case "$KIND" in
   *) echo "unknown grade: $KIND" >&2; exit 2 ;;
 esac
 
-if [ "$LB" = "letterbox" ]; then
-  VF="$VF,pad=iw:iw/2.39:(ow-iw)/2:(oh-ih)/2"
-fi
+case "$LB" in
+  "") ;;
+  letterbox)
+    # Crop only when the source is taller than 2.39:1, pad only when it is
+    # wider. The target height is rounded down to an even number for yuv420p.
+    VF="$VF,crop=iw:'min(ih,max(2,trunc(iw/2.39/2)*2))':0:'(ih-oh)/2',pad=iw:'max(2,trunc(iw/2.39/2)*2)':0:'(oh-ih)/2'"
+    ;;
+  *) echo "unknown grade option: $LB (expected letterbox)" >&2; exit 2 ;;
+esac
 
+# yuv420p needs even dimensions; crop a stray odd row/column first.
+VF="crop=trunc(iw/2)*2:trunc(ih/2)*2,$VF"
 ffmpeg -y -v error -i "$IN" -vf "$VF" -c:v libx264 -pix_fmt yuv420p -crf 17 -c:a copy "$OUT"
 echo "graded ($KIND${LB:+, $LB}): $OUT"

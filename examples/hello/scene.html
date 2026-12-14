@@ -34,17 +34,27 @@
   // The whole scene is a pure function of the frame number: capture calls
   // window.setFrame(n) once per frame and screenshots the result. No
   // timers, no randomness, no state carried between frames.
-  var FPS = 30, TOTAL = 60;
+  //
+  // capture --envelope exposes the audio loudness envelope as
+  // window.motsiEnvelope: one { rms, peak } entry per frame. The bars
+  // read it with a small per-bar delay, so the pulse travels across the
+  // stage; the ball rides the current frame's peak.
+  var TOTAL = 60;
   var bars = document.querySelectorAll('.bar');
   var ball = document.getElementById('ball');
+  function loudness(n) {
+    var env = window.motsiEnvelope;
+    if (!env || env.length === 0) return { rms: 0.35, peak: 0.5 };
+    return env[Math.max(0, Math.min(env.length - 1, n))];
+  }
   window.setFrame = function (n) {
-    var t = n / FPS;
     for (var i = 0; i < bars.length; i++) {
-      var h = 60 + 50 * (0.5 + 0.5 * Math.sin(t * 2.4 + i * 1.3));
+      var level = loudness(n - i * 4).rms;
+      var h = 36 + Math.min(1, level * 1.7) * 150;
       bars[i].style.height = h.toFixed(1) + 'px';
     }
     var bx = 60 + (520 - 60) * (n / (TOTAL - 1));
-    var by = 240 - Math.abs(Math.sin(t * 3.2)) * 120;
+    var by = 238 - Math.min(1, loudness(n).peak) * 128;
     ball.style.left = bx.toFixed(1) + 'px';
     ball.style.top = by.toFixed(1) + 'px';
   };
