@@ -1,4 +1,16 @@
+<div align="center">
+
 # motsi
+
+**Audio track in, directed motion-graphics video out.**
+
+[![Version](https://img.shields.io/badge/version-26.12.12-blue?style=flat-square)](CHANGELOG.md)
+[![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
+[![Node](https://img.shields.io/badge/node-20%2B-green?style=flat-square)](#quickstart)
+[![Python](https://img.shields.io/badge/python-3.12-green?style=flat-square)](#quickstart)
+[![FFmpeg](https://img.shields.io/badge/ffmpeg-required-green?style=flat-square)](#quickstart)
+
+</div>
 
 Motsi is a code-driven video engine that turns an audio track into directed motion-graphics and limited-animation video.
 
