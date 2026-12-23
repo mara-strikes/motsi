@@ -22,7 +22,7 @@ It is deliberately not a timeline editor and not a framework. There is no projec
 
 ## Quickstart
 
-You need Bash (Linux, macOS, or WSL), [Bun](https://bun.sh) 1.4+, Node 24+ (for `npm ci` and the tests), Python 3.12+, [FFmpeg](https://ffmpeg.org/download.html), and Chrome or Chromium. On macOS, `brew install bun ffmpeg python` covers most of it. Capture looks for the browser on your `PATH` and in the usual install locations, so most people never set anything; if yours lives somewhere unusual, point `CHROME_PATH` at it:
+You need Bash (Linux, macOS, or WSL), [Bun](https://bun.sh) 1.4+, Node 24+ (for `npm ci --ignore-scripts` and the tests), Python 3.12+, [FFmpeg](https://ffmpeg.org/download.html), and Chrome or Chromium. On macOS, `brew install bun ffmpeg python` covers most of it. Capture looks for the browser on your `PATH` and in the usual install locations, so most people never set anything; if yours lives somewhere unusual, point `CHROME_PATH` at it:
 
 ```sh
 export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"  # macOS example
@@ -33,7 +33,7 @@ Then:
 ```sh
 git clone https://github.com/mara-strikes/motsi.git
 cd motsi
-cd tools && npm ci && cd ..
+cd tools && npm ci --ignore-scripts && cd ..
 bash examples/hello/run.sh
 ```
 
