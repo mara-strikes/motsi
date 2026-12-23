@@ -2,10 +2,11 @@
 # Run the full motsi test suite. CI calls this same script.
 #
 # Prerequisites: bash, Python 3.12+, Node 24+, Bun 1.4+, FFmpeg, and tool
-# dependencies installed (`npm ci` inside tools/).
+# dependencies installed (`npm ci --ignore-scripts` inside tools/).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+bash tests/ci-hardening.test.sh
 bash tests/envelope.test.sh
 bash tests/contact.test.sh
 bash tests/master.test.sh
