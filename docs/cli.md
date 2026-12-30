@@ -8,7 +8,7 @@ Every tool is run from the repository root. Exit code `2` means the tool rejecte
 python3 tools/envelope.py input.wav envelope.json [--fps 30]
 ```
 
-Reads a mono 16-bit PCM WAV and writes a JSON array, one entry per frame:
+Reads a mono 16-bit PCM WAV and writes a JSON array, one entry per frame. Input must be a regular `.wav` file and output a `.json` file, both inside the current working directory tree; symlink outputs and non-regular files are refused:
 
 ```json
 [{ "rms": 0.1204, "peak": 0.5312 }, { "rms": 0.1187, "peak": 0.4980 }]

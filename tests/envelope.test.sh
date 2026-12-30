@@ -3,7 +3,10 @@
 # Needs python3. Run: tests/envelope.test.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d)"
+# envelope.py confines paths to the cwd tree, so run from the repo root
+# with scratch space inside it.
+cd "$ROOT"
+TMP="$(mktemp -d "$ROOT/.envelope-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 fail=0
 
@@ -211,4 +214,33 @@ EOF
 else
   echo "FAIL distinct output: $(tail -1 "$TMP/err")"; fail=1
 fi
+
+# Path confinement: crafted input/output paths are refused with a clear
+# error, and nothing is written through them.
+mkwav "$TMP/source.wav" 16000 2 1 1
+path_case() { # name input output
+  if python3 "$ROOT/tools/envelope.py" "$2" "$3" --fps 30 >"$TMP/out" 2>"$TMP/err"; then
+    echo "FAIL $1: path was accepted"; fail=1
+  elif grep -q '^envelope: ' "$TMP/err" && ! grep -q Traceback "$TMP/err"; then
+    echo "ok   $1 rejected: $(cat "$TMP/err")"
+  else
+    echo "FAIL $1: unclear error: $(tail -1 "$TMP/err")"; fail=1
+  fi
+}
+outside="/tmp/motsi-envelope-escape-$$.json"
+rm -f "$outside"
+path_case "output outside cwd" "$TMP/source.wav" "$outside"
+[ ! -e "$outside" ] || { echo "FAIL output outside cwd was written"; fail=1; }
+path_case "output traversal" "$TMP/source.wav" "$TMP/../../escape.json"
+path_case "output wrong suffix" "$TMP/source.wav" "$TMP/out.txt"
+[ ! -e "$TMP/out.txt" ] || { echo "FAIL wrong-suffix output was written"; fail=1; }
+path_case "input wrong suffix" "$TMP/distinct.json" "$TMP/x.json"
+path_case "output parent missing" "$TMP/source.wav" "$TMP/nope/x.json"
+echo '{"keep":true}' > "$TMP/target.json"
+ln -sf "$TMP/target.json" "$TMP/link.json"
+path_case "symlink output" "$TMP/source.wav" "$TMP/link.json"
+grep -qx '{"keep":true}' "$TMP/target.json" || { echo "FAIL symlink target was overwritten"; fail=1; }
+mkfifo "$TMP/pipe.json"
+path_case "fifo output" "$TMP/source.wav" "$TMP/pipe.json"
+
 exit "$fail"

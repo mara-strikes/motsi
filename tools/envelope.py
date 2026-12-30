@@ -4,6 +4,12 @@ Usage: envelope.py input.wav envelope.json [--fps 30]
 Input should be mono 16-bit PCM wav (convert with ffmpeg first if needed).
 Output: JSON list of {"rms": float, "peak": float} per frame, 0..1 scale.
 
+Paths: input must be a regular .wav file and output a .json file, both
+inside the current working directory tree (tools are run from the repo
+root; see docs/cli.md). Symlink outputs and non-regular files are refused,
+so a crafted path cannot redirect the write outside the working tree or
+onto another file.
+
 Frame rate rules: --fps must be a positive integer no greater than the WAV
 sample rate. Each frame spans sr/fps samples, so frame n covers audio time
 n/fps .. (n+1)/fps and stays aligned for the whole file. A rate of 0 or
@@ -20,9 +26,11 @@ one frame gives one frame. A WAV with no samples gives an empty list [].
 import json
 import math
 import os
+import stat
 import struct
 import sys
 import wave
+from pathlib import Path
 
 
 def fail(msg):
@@ -45,11 +53,52 @@ def parse_fps(argv):
     return fps
 
 
+if len(sys.argv) < 3:
+    fail("usage: envelope.py input.wav envelope.json [--fps 30]")
 src = sys.argv[1]
 dst = sys.argv[2]
 fps = parse_fps(sys.argv)
 
-w = wave.open(src)
+# Refuse writing over the input through any alias before other checks, so
+# same-path, symlink, and hard-link outputs all get this one clear error.
+if os.path.exists(src) and os.path.exists(dst) and os.path.samefile(src, dst):
+    fail("output resolves to input WAV; choose a distinct output file")
+
+
+def confined(path, suffix, kind):
+    """Resolve `path` and require the given suffix inside the cwd tree."""
+    if Path(path).suffix.lower() != suffix:
+        fail(f"{kind} must be a {suffix} file, got {path!r}")
+    base = Path.cwd().resolve()
+    resolved = (base / path).resolve() if not os.path.isabs(path) else Path(path).resolve()
+    if os.path.commonpath([base, resolved]) != str(base):
+        fail(f"{kind} must be inside the current working directory, got {path!r}")
+    return resolved
+
+
+src_path = confined(src, ".wav", "input")
+if not src_path.is_file():
+    fail(f"input is not a regular file: {src!r}")
+
+# Validate the output's parent, not a final symlink: the write below uses
+# O_NOFOLLOW, and an existing symlink/non-regular destination is refused.
+if Path(dst).suffix.lower() != ".json":
+    fail(f"output must be a .json file, got {dst!r}")
+base = Path.cwd().resolve()
+dst_parent = (base / Path(dst).parent).resolve() if not os.path.isabs(dst) else Path(dst).parent.resolve()
+if os.path.commonpath([base, dst_parent]) != str(base):
+    fail(f"output must be inside the current working directory, got {dst!r}")
+if not dst_parent.is_dir():
+    fail(f"output directory does not exist: {str(Path(dst).parent)!r}")
+dst_path = dst_parent / Path(dst).name
+try:
+    mode = os.lstat(dst_path).st_mode
+except FileNotFoundError:
+    mode = None
+if mode is not None and not stat.S_ISREG(mode):
+    fail(f"output exists and is not a regular file (symlinks are refused): {dst!r}")
+
+w = wave.open(str(src_path))
 if w.getnchannels() != 1 or w.getsampwidth() != 2:
     fail(f"{src} must be mono 16-bit PCM wav (convert with: ffmpeg -i in -ac 1 -ar 16000 -c:a pcm_s16le out.wav)")
 n = w.getnframes()
@@ -69,8 +118,7 @@ for f in range(-(-n * fps // sr)):
         "rms": round(math.sqrt(sum(x * x for x in seg) / len(seg)) / 32768, 4),
         "peak": round(max(abs(x) for x in seg) / 32768, 4),
     })
-if os.path.exists(dst) and os.path.samefile(src, dst):
-    fail("output resolves to input WAV; choose a distinct output file")
-with open(dst, "w") as output:
+fd = os.open(dst_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+with os.fdopen(fd, "w") as output:
     json.dump(env, output)
 print(f"envelope: {len(env)} frames at {fps}fps -> {dst}")
