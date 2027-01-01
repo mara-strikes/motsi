@@ -98,7 +98,10 @@ except FileNotFoundError:
 if mode is not None and not stat.S_ISREG(mode):
     fail(f"output exists and is not a regular file (symlinks are refused): {dst!r}")
 
-w = wave.open(str(src_path))
+try:
+    w = wave.open(str(src_path))
+except (wave.Error, EOFError, OSError, struct.error) as error:
+    fail(f"cannot read WAV input {src}: {error}")
 if w.getnchannels() != 1 or w.getsampwidth() != 2:
     fail(f"{src} must be mono 16-bit PCM wav (convert with: ffmpeg -i in -ac 1 -ar 16000 -c:a pcm_s16le out.wav)")
 n = w.getnframes()

@@ -243,4 +243,24 @@ grep -qx '{"keep":true}' "$TMP/target.json" || { echo "FAIL symlink target was o
 mkfifo "$TMP/pipe.json"
 path_case "fifo output" "$TMP/source.wav" "$TMP/pipe.json"
 
+# Missing arguments and a non-WAV input fail through fail() with no traceback.
+check_fail_clean() { # name, then command...
+  local name="$1"; shift
+  if "$@" >/dev/null 2>"$TMP/err"; then
+    echo "FAIL $name was accepted"; fail=1; return
+  fi
+  if grep -q Traceback "$TMP/err"; then
+    echo "FAIL $name produced a traceback"; fail=1; return
+  fi
+  if ! grep -q '^envelope: ' "$TMP/err"; then
+    echo "FAIL $name message missing envelope: prefix: $(cat "$TMP/err")"; fail=1; return
+  fi
+  echo "ok   $name: $(cat "$TMP/err")"
+}
+bad_input="$TMP/bad.wav"
+echo "this is not a wav" > "$bad_input"
+check_fail_clean "no args" python3 "$ROOT/tools/envelope.py"
+check_fail_clean "one arg" python3 "$ROOT/tools/envelope.py" "$bad_input"
+check_fail_clean "non-wav input" python3 "$ROOT/tools/envelope.py" "$bad_input" "$TMP/x.json"
+
 exit "$fail"
