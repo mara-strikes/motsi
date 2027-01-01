@@ -95,3 +95,15 @@ describe('resolveChromePath', () => {
     if (!r.ok) expect(r.error).toContain('CHROME_PATH is not an executable file');
   });
 });
+
+describe('parseArgs flag and value positions', () => {
+  test('a known flag in a value position is rejected', () => {
+    const r = parseArgs(['--scene', '--out', 'frames', '--frames', '3']);
+    expect(r).toEqual({ ok: false, error: 'capture: --scene needs a value' });
+  });
+
+  test('a repeated flag keeps the last value (last wins)', () => {
+    const r = parseArgs(['--scene', 's.html', '--out', 'o', '--frames', '3', '--frames', '999']);
+    expect(r).toEqual({ ok: true, options: { scene: 's.html', out: 'o', total: 999, width: 1280, height: 720, start: 0 } });
+  });
+});

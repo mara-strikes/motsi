@@ -38,7 +38,8 @@ export type ParseResult =
 
 /** Pure argument parsing, extracted from the CLI entry so it can be unit
  *  tested without a browser. Validation order: scene/out presence, then
- *  frames, width, height as positive safe integers. */
+ *  frames, width, height as positive safe integers. A flag's value may not
+ *  be a `--`-prefixed token, and a repeated flag keeps the last value. */
 export function parseArgs(args: string[]): ParseResult {
   const known = new Set(['--scene', '--out', '--frames', '--width', '--height', '--start', '--envelope']);
   for (const arg of args) {
@@ -46,10 +47,32 @@ export function parseArgs(args: string[]): ParseResult {
       return { ok: false, error: `capture: unknown option ${arg}` };
     }
   }
-  const opt = (name: string, dflt?: string): string | undefined => {
-    const i = args.indexOf('--' + name);
-    return i >= 0 ? args[i + 1] : dflt;
-  };
+  // Each known flag takes the next token as its value. A value may not be
+  // missing or itself start with `--`: a flag in a value position is an
+  // error. A repeated flag keeps the last value (documented: last wins).
+  const values = new Map<string, string | undefined>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.startsWith('--')) {
+      return { ok: false, error: `capture: unexpected argument ${arg}` };
+    }
+    if (i + 1 >= args.length || args[i + 1].startsWith('--')) {
+      if (arg === '--envelope') {
+        return { ok: false, error: 'capture: --envelope needs a JSON file path' };
+      }
+      if (arg === '--scene' || arg === '--out') {
+        return { ok: false, error: `capture: ${arg} needs a value` };
+      }
+      // Numeric flags record the missing value and let their existing
+      // integer validation name the error, instead of taking a default.
+      values.set(arg.slice(2), undefined);
+      continue;
+    }
+    values.set(arg.slice(2), args[i + 1]);
+    i += 1;
+  }
+  const opt = (name: string, dflt?: string): string | undefined =>
+    values.has(name) ? values.get(name) : dflt;
   const scene = opt('scene');
   const out = opt('out');
   if (!scene || !out) {
