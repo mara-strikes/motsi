@@ -22,6 +22,12 @@ final, shorter frame (from the start of that frame to the last sample), so
 no sound is dropped. The frame count is ceil(samples * fps / sr), and every
 complete frame keeps the same exact integer boundaries. Audio shorter than
 one frame gives one frame. A WAV with no samples gives an empty list [].
+
+Memory: samples are read in bounded chunks and each frame is written as
+soon as it completes, so working memory does not grow with recording
+duration. If the WAV data is truncated mid-stream the run fails with a
+clear error and the output file may hold a partial JSON list; re-run with
+a complete input to replace it.
 """
 import json
 import math
@@ -110,18 +116,46 @@ if fps < 1:
     fail(f"--fps must be a positive integer, got {fps}")
 if fps > sr:
     fail(f"--fps {fps} exceeds the WAV sample rate {sr}; use a rate between 1 and {sr}")
-data = struct.unpack(f"<{n}h", w.readframes(n))
-env = []
 # Round the frame count up so a partial last frame is kept (see End of file above).
-for f in range(-(-n * fps // sr)):
-    # Exact integer boundaries: a rounded samples-per-frame step drifts when sr is not a multiple of fps.
-    # The slice stops at the last sample, so the final frame may be shorter; it is never empty.
-    seg = data[f * sr // fps:(f + 1) * sr // fps]
-    env.append({
-        "rms": round(math.sqrt(sum(x * x for x in seg) / len(seg)) / 32768, 4),
-        "peak": round(max(abs(x) for x in seg) / 32768, 4),
-    })
+frames = -(-n * fps // sr)
 fd = os.open(dst_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
 with os.fdopen(fd, "w") as output:
-    json.dump(env, output)
-print(f"envelope: {len(env)} frames at {fps}fps -> {dst}")
+    output.write("[")
+    # Stream the PCM in bounded chunks, accumulating only the current
+    # frame's exact integer sum of squares, peak, and sample count, and
+    # write each frame as it completes. Frame f covers samples
+    # f * sr // fps .. (f + 1) * sr // fps (exact integer boundaries; a
+    # rounded samples-per-frame step would drift when sr is not a
+    # multiple of fps), cut at the last sample, so the final frame may
+    # be shorter but is never empty.
+    frame = 0
+    frame_end = min(n, sr // fps) if frames else 0
+    sumsq = peak = count = pos = 0
+    while pos < n:
+        raw = w.readframes(min(8192, n - pos))
+        if not raw or len(raw) % 2:
+            fail(f"truncated WAV input {src}: expected {n} samples, got {pos}")
+        chunk = struct.unpack(f"<{len(raw) // 2}h", raw)
+        i = 0
+        while i < len(chunk):
+            take = min(frame_end - pos, len(chunk) - i)
+            seg = chunk[i:i + take]
+            sumsq += sum(x * x for x in seg)
+            peak = max(peak, max(abs(x) for x in seg))
+            count += take
+            pos += take
+            i += take
+            if pos == frame_end:
+                if frame:
+                    output.write(", ")
+                json.dump({
+                    "rms": round(math.sqrt(sumsq / count) / 32768, 4),
+                    "peak": round(peak / 32768, 4),
+                }, output)
+                frame += 1
+                sumsq = peak = count = 0
+                if frame < frames:
+                    frame_end = min(n, (frame + 1) * sr // fps)
+    output.write("]")
+w.close()
+print(f"envelope: {frames} frames at {fps}fps -> {dst}")
