@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 
 bash tests/ci-hardening.test.sh
 bash tests/envelope.test.sh
+python3 tests/test_envelope_stream.py
 bash tests/contact.test.sh
 bash tests/master.test.sh
 bash tests/grade.test.sh
